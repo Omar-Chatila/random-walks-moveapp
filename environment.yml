@@ -4,6 +4,8 @@ channels:
 dependencies:
   - python=3.11
   - pip
+  - git
+  - pytest
 
   - pandas
   - geopandas
@@ -25,4 +27,4 @@ dependencies:
 
 
   - pip:
-    - "git+https://github.com/ls11ae/random-walks-python.git@dev#submodules=true"
+    - "random_walk @ git+https://github.com/ls11ae/random-walks-python.git@dev"

@@ -31,7 +31,7 @@ The core algorithm and model implementation is provided by the
 in the paper:
 
 🔗 **Random Walks – Core Python Implementation (Backend in C)**  
-https://github.com/ls11ae/random-walks-python/tree/state-walks
+https://github.com/ls11ae/random-walks-python/tree/dev
 
 This MoveApp acts as a **wrapper and integration layer** for MoveApps,
 handling input/output, configuration, and execution within the
@@ -49,149 +49,126 @@ The MoveApps-specific implementation (this repository):
 
 ## Description
 
-This App generates realistic, state-dependent random walk trajectories between observed animal locations. Movement kernels are learned directly from the input trajectories using Gaussian mixture models and Hidden Markov Models (HMMs), enabling behaviour-specific movement simulation. The generated walks interpolate between observed fixes and produce temporally continuous trajectories that respect movement behaviour, terrain context, and timing constraints.
+This App interpolates animal trajectories with state-dependent random walks using the
+`dev` API of the Random Walks package. It follows the interpolation workflow and
+common settings in Section 7.5, Table 7.7 of Omar Chatila's MSc thesis.
 
-## Documentation
+Input and output are `MovingPandas.TrajectoryCollection` objects. Every original
+observation remains in the output at its exact location and timestamp, including
+observations belonging to skipped bridges or animals without a generated walk.
+Interpolated points are added in chronological order. The input collection is not
+modified, and the output uses its original CRS. Existing UTM coordinate columns
+are updated for new points using their `utm_crs`. Projected inputs are converted to
+longitude/latitude on a private working copy for the backend and Leaflet map.
 
-This App creates state-dependent random walks between consecutive observed animal locations. It uses Hidden Markov Models (HMMs) to infer behavioural states (e.g. resting, foraging, travelling) from movement features and builds movement kernels for each detected state. These kernels are then used to simulate realistic paths between observations while respecting spatial and temporal constraints.
+By default, the App reuses the `state` column from an earlier segmentation or
+terrain-annotation App. If no trajectory has that column, it fits an HMM using
+turning angle and speed. A partially annotated collection is rejected; it is not
+silently relabelled. Select **Input annotations** to require existing labels or
+**HMM** to explicitly fit new behavioral states. The internal HMM writes `state`.
+Missing, negative and states without a usable kernel are treated as unmodelled.
+Numeric state labels are model labels; they do not have fixed behavioral meanings.
 
-For each trajectory:
+Without an uploaded kernel bundle, kernels are fitted to all observations before
+selecting interpolation anchors. Generation always uses `AdaptiveKernelMovementPolicy`:
+physical kernel support determines spatial step radius, and kernel model duration
+determines timing. Correlated kernels retain their native observation interval.
 
-1. Movement features such as speed, turning angle, distance, and terrain are computed.
-2. A Hidden Markov Model is fitted to infer behavioural states.
-3. Behaviour-specific movement kernels are constructed using Gaussian-based correlated and Brownian walk models.
-4. Random walks are generated between consecutive observed locations using these kernels and the adaptive kernel movement policy.
-5. Interpolated paths are merged with original observations into a continuous trajectory output.
+## Settings
 
-Generated trajectories preserve timestamps and produce temporally consistent paths that reflect inferred behaviour and environmental context.
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `animal_type` | `1` | `0`: airborne; `1`: terrestrial; `2`: marine. |
+| `water_barrier` | `false` | Treat water as a terrestrial barrier. |
+| `builtup_barrier` | `false` | Treat the Built-up land-cover class as a terrestrial barrier. |
+| `barrier_mode` | `AVOID` | Terrestrial: penalize crossings (`AVOID`), prohibit crossings (`FORBID`), or ignore barriers (`FULL_REACHABILITY`, mapped to library `ALLOW`). |
+| `cell_resolution` | `50` | Maximum grid cell size in metres; passed as `max_cell_size`. |
+| `grid_resolution` | `500` | Maximum grid dimensions along the longer axis; passed as `resolution`. Controls spatial windowing together with cell size. |
+| `state_source` | `auto` | `auto`: reuse annotations, HMM if absent; `input`: require annotations; `hmm`: fit new states. |
+| `state_col` | `state` | Existing state or terrain annotation column. Internal HMM uses `state`. |
+| `hmm_states` | `3` | Internal HMM state count (2–4); ignored when using input annotations. |
+| `sample_factor` | `1` | Positive integer `n`: retain every n-th fix as an anchor, always including the final fix. Kernel fitting uses all fixes. |
+| `unmodelled_state_policy` | `skip` | Skip affected bridges, or use `previous` to reuse the most recent modeled state within the allowed time gap. |
+| `max_state_gap_seconds` | `3600` | Positive maximum age of the previous modeled state at the bridge endpoint. Used only for `previous`; no future-state filling. |
+| `dt_tolerance` | `0.1` | Relative tolerance around the dominant observation interval for kernel fitting. `0.1` accepts ±10%; `0` requires exact intervals. Correlated fits test both consecutive intervals. |
+| `walk_model` | `1` | `1`: heading-independent (Brownian); `2`: correlated; `3`: animal preset (Brownian for terrestrial, correlated otherwise). |
+| `brownian_time_factor` | `1` | Factor ≥1 dividing the native interval for heading-independent kernels. `2` halves it. Ignored for correlated or uploaded kernels. |
+| `kernel_mass_percentile` | `0.99` | Retained probability, strictly between 0 and 1, for automatically determining kernel support. Ignored for uploaded kernels. |
+| `transition_kernels` | optional file | One portable NPZ kernel bundle from the Transition Kernels MoveApp. |
+| `terrain_weights` | optional file | One NPZ tensor of state-specific terrain-transition weights. |
 
-### Application scope
+Airborne movement ignores barriers. Marine movement uses the backend preset:
+water is traversable and land is a hard barrier, independently of the terrestrial
+barrier settings. Strict barriers can prevent interpolation, including when a
+rasterized endpoint falls on a forbidden cell. Original fixes are still retained.
 
-#### Generality of App usability
+Existing IDs `cell_resolution` and `grid_resolution` are retained for saved workflows.
+Legacy `walk_model=3` and `FULL_REACHABILITY` remain supported. Old movement-policy,
+explicit step-count, reference-speed and manual kernel-range settings are ignored.
+`dt_tolerance` is a relative deviation, not a multiple of the median sampling interval;
+review saved values such as `2` or `3` (±200% or ±300%).
 
-This App was developed for animal movement data and is applicable to most taxonomic groups (terrestrial, airborne, and marine animals). Behavioural interpretation of inferred HMM states depends on species and sampling resolution.
+## Precomputed kernels and terrain weights
 
-The App is particularly suited for:
+Upload `kernels_correlated.npz` or `kernels_heading_independent.npz` from the
+Transition Kernels MoveApp as **Precomputed Transition Kernels**. The bundle
+contains normalized discrete probability matrices and a versioned JSON manifest
+(`moveapps.transition-kernels`, version 1) with state labels, physical range,
+grid spacing, retained mass and `dt_model_s` per state. Individual raw density
+`.npy` files and per-state metadata files are not self-contained bundles.
 
-* movement ecology research
-* trajectory interpolation between sparse fixes
-* simulation of realistic animal paths
-* state-dependent movement modelling
+The selected `walk_model` and `state_col` must match the bundle. Labels must have
+the same meaning as in the training data. Uploaded kernels bypass kernel fitting
+and keep their exported physical timing and support; the App does not apply the
+local time factor or refit an HMM. Existing input annotations are required.
+MoveApps cannot pass these artifacts automatically between Apps: download the
+bundle from the kernel App and upload it here.
 
-The App assumes movement follows continuous trajectories between recorded locations and may produce unrealistic results for highly discontinuous or erroneous tracking data.
+The optional terrain-weight NPZ uses the format exported by the Random Walks
+terrain-weight tools (`terrain_pair_weights.npz`):
 
-#### Required data properties
+```python
+np.savez_compressed(
+    "terrain_pair_weights.npz",
+    weights=weights,              # shape: (number of states, terrains, terrains)
+    state_values=state_values,    # state labels in tensor order
+    terrain_values=terrain_values,  # integer land-cover codes in tensor order
+)
+```
 
-* Input must be a `MovingPandas.TrajectoryCollection`
-* Each trajectory must contain:
+The last two tensor axes mean source and target terrain respectively. Weights
+must be finite and nonnegative; `1` is neutral and `0` prohibits a transition.
+State labels must match existing input annotations. Both file formats are read
+with `allow_pickle=False`.
 
-  * timestamps
-  * geographic coordinates
-  * individual identifier
-* Data must be temporally ordered
-* CRS must be defined 
-* Fix rate should be reasonably consistent (large gaps allowed but influence results)
-* Very large spatial jumps may lead to coarse interpolation unless grid settings are adjusted
+## Artifacts
 
-Optional but beneficial:
+- `kernels.png`: kernel overview when kernels are fitted inside this App.
+- `animated_trajectories.html`: animated Leaflet map of the output trajectories.
 
-* Moderate sampling frequency (15 min to 24h recommended)
-* Moderate number of locations (500 to 5000 recommended)
-* Continuous tracking without long missing intervals
+## Requirements and failure handling
 
-### Input type
+Each trajectory requires a defined CRS, valid point geometry and a valid timestamp
+index. Regular observation intervals and enough displacements per modeled state
+are necessary for reliable kernel fitting. Correlated kernels additionally require
+consecutive displacements. Few observations, irregular sampling, large spatial
+jumps and long time gaps can cause poor estimates or skipped bridges. The backend
+currently limits a bridge to 1000 time steps.
 
-`MovingPandas.TrajectoryCollection`
+Invalid settings, missing required annotation columns, incompatible bundles and
+invalid auxiliary files raise errors before generation. Backend failures are logged
+and return the unchanged input. Failure to create the map does not discard a
+successful interpolation. A skipped bridge adds no synthetic points; its original
+observations remain in the output.
 
-### Output type
+## Development and hosted installation
 
-`MovingPandas.TrajectoryCollection`
+`environment.yml` targets the upstream `dev` branch. See
+[developer_README.md](developer_README.md#local-sdk-installation) for installation
+from sibling checkouts and running the tests.
 
-The output contains the original points plus interpolated random-walk points between them.
-
-### Artefacts
-
-`kernels.png`
-Plots of the kernels produced by the HMM and Gaussian Mixture Model.
-
-`animated_trajectories.html`
-Leaflet visualization showing animated, time-aware random walk trajectories for each individual.
-
-
-### Settings
-
-**Animal Type (`animal_type`)**
-Primary movement mode of the animal. Influences terrain and water handling.
-Options: Airborne, Terrestrial, Marine.
-
-**Behaviour Towards Water (Terrestrial) (`water_mode`)**
-Defines how terrestrial animals interact with water bodies. Ignored for airborne and marine animals.
-
-**Upper Bound for Walk Unit Length (metres) (`cell_resolution`)**
-Maximum spatial unit length of individual walk steps. Controls spatial discretization.
-
-**Number of Grid-Cells Along the Longer Axis (`grid_resolution`)**
-Fallback grid resolution when two points are very far apart. Limits memory and runtime.
-
-Movement always uses `AdaptiveKernelMovementPolicy`. The inferred kernel
-interval determines timing; correlated kernels retain their native interval.
-The old movement policy, time step, step count and reference speed settings
-are no longer used.
-
-**Delta-T Tolerance Factor (`dt_tolerance`)**
-Controls grouping of observations into continuous trajectory segments for kernel estimation.
-
-**Maximal Number of HMM States (`hmm_states`)**
-Number of behavioural states used in HMM. Should be lower for few locations. Values: 2–4.
-
-
-**Brownian Kernel Time Factor (`brownian_time_factor`)**
-Brownian only. Positive divisor of the native interval: `1` keeps it,
-`2` halves it. Correlated kernels ignore this setting. Both models always
-use the adaptive movement policy.
-
-**Random Walk Motion Model (`walk_model`)**
-Choice of motion model:
-
-* Brownian
-* Correlated
-* Animal-type dependent default 
-
-### Changes in output data
-
-The output trajectory collection:
-
-* contains all original points
-* adds interpolated points between observations
-* includes inferred behavioural state per original observation
-* preserves timestamps and trajectory structure
-
-Original input data is not modified.
-
-### Most common errors
-
-**No CRS defined**
-Input trajectories must contain a valid coordinate reference system.
-
-**Very sparse data**
-Extremely large time gaps may lead to unrealistic interpolation or very coarse paths.
-
-**Large spatial jumps**
-If two consecutive points are extremely far apart, grid fallback resolution may produce simplified paths.
-
-**Too few data for HMM**
-Short trajectories may not contain enough information to estimate set number of behavioural states reliably. Re-run with lower `hmm_states`.
-
-### Null or error handling
-
-**Missing timestamps:**
-Trajectory is skipped or returned unchanged.
-
-**Missing CRS:**
-Processing stops with error.
-
-**HMM cannot be fitted:**
-If insufficient data is available, kernel estimation falls back to simpler movement assumptions or skips trajectory.
-
-
-If severe errors occur, the App returns the original trajectory collection unchanged and logs a warning.
+The inspected `dev` revision (`86c5d62`) imports `GeographicWalk.py` and
+`LocationError.py` from its package initializer, but those two files are only
+present as untracked files in the local base checkout. They must be published
+upstream before a fresh Git-based MoveApps build can import the package. Local
+validation uses the complete sibling working tree, including these files.

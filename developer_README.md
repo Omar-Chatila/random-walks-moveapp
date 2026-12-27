@@ -60,17 +60,52 @@ dependencies. An optional argument selects a different parent directory.
 
 `environment.yml` remains the hosted MoveApps installation using the `dev`
 branch. Updating it can replace local sources, so rerun the local installer
-afterwards. Hosted installs require publishing all necessary upstream source
-files, including currently untracked `StateKernelHelper.py`, `StateWalkGrid.py`,
-`StateWalkerConfig.py` and `kernelcma/configuration.py`, plus the native build
-fix in the `random-walks` submodule. A local installation includes these files;
-a Git installation cannot include them until they are committed and pushed.
+afterwards. The inspected upstream `dev` revision (`86c5d62`) imports
+`randomwalks/core/GeographicWalk.py` and `randomwalks/core/LocationError.py`;
+these are currently untracked in the base checkout and absent from `origin/dev`.
+Publish them before attempting a fresh hosted build. The local working tree
+includes them. Do not remove the sibling project's local changes when updating.
 
-The app uses `annotate_behavior()` with HMM features `TURN_ANGLE` and `SPEED`,
-then `get_kernels(kernel_config=...)`, then `generate_walks()`. It continues
-to return interpolated trajectories; utilization-distribution generation is
-not enabled by this interface migration.
+The interpolation pipeline reuses input annotations or calls `annotate_behavior()`
+with HMM features `TURN_ANGLE` and `SPEED`, then `get_kernels(kernel_config=...,
+state_col=...)`, then `generate_walks()`. Uploaded kernel bundles replace the
+kernel-fitting step and preserve the exported model duration. `app/kernel_io.py`
+uses the portable bundle format from `transition_kernels_moveapp/app/kernel_io.py`.
+The current base package has no public preparation-only or bundle-loading API;
+`KernelBundle.apply_to()` uses its common preprocessing method and installs the
+same kernel fields as `get_kernels()`.
 
+`app/walker.py` filters empty kernel fits before the backend attempts radius
+inference, so states with insufficient steps do not discard valid kernels from
+other states. It also adds the final interpolation anchor when upstream's `iloc[::n]`
+selection omits it. This narrow override of the backend's private step-selection
+method is covered by stride tests and should be removed once upstream retains
+the final observation. `app/trajectory.py` restores original fixes and the input
+CRS, since the current backend's merge alone does not retain every observation.
+The App works on a private geographic copy to avoid modifying workflow inputs.
+
+Run the complete test suite in the prepared environment:
+
+```bash
+python -m pytest -q
+```
+
+For checking directly against the sibling development sources (using an environment
+with their dependencies and the compiled native library available):
+
+```bash
+PYTHONPATH=../RW-Python-gitlab python -m pytest -q
+```
+
+Tests exercise both kernel models with the native C interpolation backend and
+uploaded kernel metadata, replacing external terrain downloads with synthetic
+terrain. Additional tests cover settings, final anchors, CRS restoration,
+observation preservation, interpolated UTM coordinates and error handling.
+An additional local smoke check exercised real kernel fitting for both models,
+with existing annotations and internal HMM annotation, on 60 synthetic projected
+fixes (terrain downloads and walk generation replaced).
+The Docker unit-test recipe uses
+pytest, including the SDK's unittest-style tests.
 
 
 ## MoveApps App Bundle

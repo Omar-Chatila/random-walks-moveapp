@@ -88,14 +88,14 @@
     {
       "id": "builtup_barrier",
       "name": "Treat Built-up Areas as Barrier",
-      "description": "For TERRESTRIAL animals only. Built-up areas (e.g. buildings, roads, urban infrastructure) are considered barriers according to the selected Barrier Mode. Ignored for MARINE animals and AIRBORNE animals.",
+      "description": "For terrestrial animals only. Treat the land-cover class Built-up as a barrier according to Barrier Handling Mode. Ignored for marine and airborne animals.",
       "defaultValue": false,
       "type": "CHECKBOX"
     },
     {
       "id": "barrier_mode",
       "name": "Barrier Handling Mode",
-      "description": "Defines how selected barriers are treated for TERRESTRIAL animals. 'Avoid' prefers routes around barriers but allows crossing if necessary. 'Forbid' completely prevents crossing selected barriers. 'Full Reachability' ignores all barrier settings. For MARINE animals, water is always traversable. For AIRBORNE animals, full reachability is assumed.",
+      "description": "Terrestrial barriers: Avoid permits crossings with a penalty; Forbid blocks them and can skip unreachable bridges; Full Reachability ignores selected barriers. Airborne movement always ignores barriers. Marine movement always treats land as a hard barrier.",
       "defaultValue": "AVOID",
       "type": "RADIOBUTTONS",
       "options": [
@@ -115,29 +115,29 @@
     },
     {
       "id": "cell_resolution",
-      "name": "Upper Bound for Walk Unit Length (metres)",
-      "description": "Defines the upper bound for smallest possible step length used in the generated walks. This value represents the maximal unit length of the walk.",
+      "name": "Maximum Grid Cell Size (metres)",
+      "description": "Maximum permitted spatial cell size for walk generation and trajectory windowing. The adaptive policy derives step radius and timing from each physical movement kernel.",
       "defaultValue": 50,
       "type": "INTEGER"
     },
     {
       "id": "grid_resolution",
       "name": "Number of Grid-Cells Along the Longer Axis",
-      "description": "Defines the fallback resolution in case two points are too far away to respect the unit length settings. (E.g. 1000: if two consecutive points are 100 km apart for a cell resolution of 10 m and BBOX aspect-ratio of 4:3, a resolution of 1000x750 is taken instead of 10000x7500). Value between 300 and 1000",
+      "description": "Maximum grid dimensions along the longer axis. Larger values give finer grids at greater memory and runtime cost. Together with the maximum cell size, controls trajectory windowing; it does not prescribe a kernel radius.",
       "defaultValue": 500,
       "type": "INTEGER"
     },
     {
       "id": "dt_tolerance",
-      "name": "Delta-T Tolerance Factor",
-      "description": "Threshold to decide whether two records belong to the same trajectory. A value of 2.0 allows deviations up to twice the median \u0394t.",
-      "defaultValue": 2,
+      "name": "Relative Sampling Interval Tolerance",
+      "description": "Relative deviation from the dominant observation interval used when fitting kernels. 0.1 accepts +/-10%; 0 requires exact intervals. Correlated kernels require both consecutive intervals to satisfy this tolerance. Ignored for uploaded kernels.",
+      "defaultValue": 0.1,
       "type": "DOUBLE"
     },
     {
       "id": "hmm_states",
       "name": "Maximal Number of Hidden-Markov-Model states ",
-      "description": "Desired number of states (e,g, 0=Resting, 1=Foraging, 2=Travelling). Depending on the study, not all of the three states occur (enough) to generate transition matrices",
+      "description": "Number of behavioral states for internal HMM annotation (2-4). Used only when states are inferred internally; existing input states are preserved by default.",
       "defaultValue": 3,
       "type": "DROPDOWN",
       "options": [
@@ -157,27 +157,109 @@
     },
     {
       "id": "walk_model",
-      "name": "Random Walk Motion Model (Temporary Option)",
-      "description": "Third option has default settings: Correlated for Aearial and Marine, Brownian for Terrestrial.",
+      "name": "Random Walk Motion Model",
+      "description": "Heading-independent (Brownian) or heading-dependent correlated movement. The animal preset selects Brownian for terrestrial and correlated for airborne/marine animals. Uploaded kernels must match this selection.",
       "defaultValue": 1,
       "type": "RADIOBUTTONS",
       "options": [
         {
           "value": 1,
-          "displayText": "Brownian"
+          "displayText": "Heading-independent (Brownian)"
         },
         {
           "value": 2,
           "displayText": "Correlated"
+        },
+        {
+          "value": 3,
+          "displayText": "Animal-type dependent preset"
         }
       ]
     },
     {
       "id": "brownian_time_factor",
       "name": "Brownian Kernel Time Factor",
-      "description": "Brownian only. Divides the inferred native sampling interval: 1 keeps it, 2 halves it. Must be positive. Ignored for correlated kernels, which use their native interval.",
+      "description": "Heading-independent kernels only: factor >= 1 dividing the native observation interval. 1 keeps it, 2 halves it. Correlated kernels retain their native interval. Uploaded kernels retain their exported interval.",
       "defaultValue": 1,
       "type": "DOUBLE"
+    },
+    {
+      "id": "state_source",
+      "name": "State Annotation Source",
+      "description": "Automatically reuse the selected annotation column when present in every trajectory; otherwise infer states with an HMM. Input requires existing annotations. HMM explicitly refits states using speed and turning angle.",
+      "defaultValue": "auto",
+      "type": "DROPDOWN",
+      "options": [
+        {
+          "value": "auto",
+          "displayText": "Reuse input states, HMM if absent"
+        },
+        {
+          "value": "input",
+          "displayText": "Use existing input annotations"
+        },
+        {
+          "value": "hmm",
+          "displayText": "Infer states with HMM"
+        }
+      ]
+    },
+    {
+      "id": "state_col",
+      "name": "State or Terrain Annotation Column",
+      "description": "Column containing behavioral states or terrain labels. Internal HMM uses state. Uploaded kernel bundles must use the same column and label meanings.",
+      "defaultValue": "state",
+      "type": "STRING"
+    },
+    {
+      "id": "sample_factor",
+      "name": "Interpolation Anchor Sample Factor",
+      "description": "Positive integer n: bridge every n-th observation, always including the final observation. Kernel fitting still uses all input fixes; every original fix remains in the output. 1 uses every observation.",
+      "defaultValue": 1,
+      "type": "INTEGER"
+    },
+    {
+      "id": "unmodelled_state_policy",
+      "name": "Missing or Unmodelled State Handling",
+      "description": "Skip bridges touching missing, negative, or unavailable kernel states, or reuse the most recent modeled state within the maximum state gap. Leading unmodelled states cannot be filled from the future.",
+      "defaultValue": "skip",
+      "type": "DROPDOWN",
+      "options": [
+        {
+          "value": "skip",
+          "displayText": "Skip affected bridges"
+        },
+        {
+          "value": "previous",
+          "displayText": "Reuse previous modeled state within maximum gap"
+        }
+      ]
+    },
+    {
+      "id": "max_state_gap_seconds",
+      "name": "Maximum State Gap (seconds)",
+      "description": "Positive maximum elapsed time from the previous modeled state to the bridge endpoint. Used only when reusing the previous state; it does not change observation timestamps or stored labels.",
+      "defaultValue": 3600,
+      "type": "DOUBLE"
+    },
+    {
+      "id": "kernel_mass_percentile",
+      "name": "Retained Kernel Probability Mass",
+      "description": "Probability strictly between 0 and 1 used to determine kernel support automatically. 0.99 retains 99% of fitted probability. Ignored for uploaded kernels.",
+      "defaultValue": 0.99,
+      "type": "DOUBLE"
+    },
+    {
+      "id": "transition_kernels",
+      "name": "Precomputed Transition Kernels (optional)",
+      "description": "Upload one self-contained kernels_correlated.npz or kernels_heading_independent.npz bundle from the Transition Kernels MoveApp. Requires matching existing state annotations, model type and state column. Uses the exported physical radius and timestep without refitting.",
+      "type": "USER_FILE"
+    },
+    {
+      "id": "terrain_weights",
+      "name": "Terrain Transition Weights (optional)",
+      "description": "Upload one NPZ file containing weights (states x source terrains x target terrains), state_values and terrain_values, as exported by the Random Walks terrain-weight tools. Weights must be finite and nonnegative. Requires matching existing input state labels.",
+      "type": "USER_FILE"
     }
   ]
 }
