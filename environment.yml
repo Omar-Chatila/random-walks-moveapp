@@ -27,4 +27,4 @@ dependencies:
 
 
   - pip:
-    - "random_walk @ git+https://github.com/ls11ae/random-walks-python.git@dev"
+    - "random_walk @ git+https://github.com/ls11ae/random-walks-python.git@4e52972b55c16c30dff38bcc127cc73d0d71bb82"

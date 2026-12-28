@@ -163,12 +163,10 @@ observations remain in the output.
 
 ## Development and hosted installation
 
-`environment.yml` targets the upstream `dev` branch. See
-[developer_README.md](developer_README.md#local-sdk-installation) for installation
-from sibling checkouts and running the tests.
-
-The inspected `dev` revision (`86c5d62`) imports `GeographicWalk.py` and
-`LocationError.py` from its package initializer, but those two files are only
-present as untracked files in the local base checkout. They must be published
-upstream before a fresh Git-based MoveApps build can import the package. Local
-validation uses the complete sibling working tree, including these files.
+`environment.yml` pins the synchronized Python package revision rather than a
+moving branch. It includes the native backend fixes and the geographic-walk and
+location-error modules required by the public package initializer. CPU builds
+(`-DENABLE_CUDA=OFF`) are the default in the package's `pyproject.toml` and
+CMake configuration. See
+[developer_README.md](developer_README.md#local-sdk-installation) for local setup
+and publication order.

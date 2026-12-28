@@ -53,18 +53,25 @@ python sdk.py
 ```
 
 The installer forces a rebuild because different Random Walks revisions
-currently share version `0.2.2`. It uses the CPU backend for portability.
+can share the same package version. It uses the CPU backend for portability.
 It installs local CMA packages without resolving their Git URL dependencies,
 then runs `pip check`; the environment must already contain their third-party
 dependencies. An optional argument selects a different parent directory.
 
-`environment.yml` remains the hosted MoveApps installation using the `dev`
-branch. Updating it can replace local sources, so rerun the local installer
-afterwards. The inspected upstream `dev` revision (`86c5d62`) imports
-`randomwalks/core/GeographicWalk.py` and `randomwalks/core/LocationError.py`;
-these are currently untracked in the base checkout and absent from `origin/dev`.
-Publish them before attempting a fresh hosted build. The local working tree
-includes them. Do not remove the sibling project's local changes when updating.
+`environment.yml` pins Python package commit `4e52972` (version `1.0.3`), which
+pins native backend commit `7183901`. Both default to CPU builds
+(`-DENABLE_CUDA=OFF`); CUDA remains an explicit opt-in. The geographic-walk and
+location-error modules are included in this package revision.
+
+Publish in dependency order so fresh MoveApps installations can resolve every
+pinned commit:
+
+1. Push `main` from `~/CLionProjects/CLionProjects/random-walks`.
+2. Push `dev` from `~/PycharmProjects/PycharmProjects/RW-Python-gitlab`.
+3. Push this MoveApp repository.
+
+Updating the environment can replace locally installed sources; rerun the local
+installer afterwards. Do not remove sibling projects' local changes when updating.
 
 The interpolation pipeline reuses input annotations or calls `annotate_behavior()`
 with HMM features `TURN_ANGLE` and `SPEED`, then `get_kernels(kernel_config=...,
